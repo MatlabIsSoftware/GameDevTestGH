@@ -1,0 +1,133 @@
+﻿<!doctype html>
+<meta charset=utf-8>
+<title>Night Freight</title>
+<style>
+body{margin:0;background:#0b111c;color:#ffedc6;font:15px monospace;display:grid;place-content:center;min-height:100vh}
+main{width:min(96vw,146vh,1152px)}
+header,footer{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:12px 0}
+strong{font:bold 23px Georgia;letter-spacing:3px}button{cursor:pointer;background:#233448;color:inherit;border:1px solid #506476;font:bold 14px monospace;padding:9px 15px}button[aria-pressed=true]{background:#ffc060;color:#161b27}
+canvas{width:100%;display:block;image-rendering:pixelated;box-shadow:0 8px 40px #0006}b{color:#ffc060}i{color:#69e7df;font-style:normal}
+</style>
+<main><header><strong>NIGHT FREIGHT</strong><span><button id=solo>Solo</button> <button id=duo>2 players</button> <button id=reset>New run</button></span></header>
+<canvas width=960 height=600></canvas>
+<footer><span><b>P1</b> WASD · F sneak</span><span id=second><i>P2</i> Arrows · / sneak</span><span>Walk over supplies · Hide in bushes · P pause</span></footer></main>
+<script>
+const c=document.querySelector('canvas').getContext('2d'),keys=new Set(),gold='#ffc060',mint='#69e7df',ink='#101928',cream='#fff0cc'
+const rand=n=>Math.floor(Math.random()*n),pick=a=>a[rand(a.length)],dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)
+function box(x,y,w,h,color){c.fillStyle=color;c.fillRect(Math.round(x),Math.round(y),w,h)}
+function label(s,x,y,size=15,color=cream,align='center'){c.fillStyle=color;c.font='bold '+size+'px monospace';c.textAlign=align;c.fillText(s,Math.round(x),Math.round(y))}
+let count,level,players,houses,loot,guards,bushes,town,need,got,clock,train,paused,notice,until,terrain,previous
+function run(n){count=n;level=1;paused=false;solo.setAttribute('aria-pressed',n===1);duo.setAttribute('aria-pressed',n===2);second.hidden=n===1;generate()}
+function say(s){notice=s;until=clock+2}
+function generate(){
+town=pick(['Ash','Pine','Red','Coal','Mill','Fox','Cedar','Rock'])+pick(['water','ford','ridge','field','haven','bend','ton'])
+players=Array.from({length:count},(_,i)=>({x:40+i*32,y:492,color:i?mint:gold,alert:0,safe:2}))
+houses=[];loot=[];guards=[];bushes=[];clock=got=0;need=4+count+Math.min(3,level-1);train=null;until=0
+terrain=document.createElement('canvas');terrain.width=960;terrain.height=600
+let g=terrain.getContext('2d')
+g.fillStyle=pick(['#354849','#394455','#484456']);g.fillRect(0,0,960,600)
+for(let j=0;j<3;j++){
+let y=92+j*142
+g.fillStyle='#665a55';g.fillRect(0,y+89,960,43)
+g.fillStyle='#867064';g.fillRect(0,y+92,960,2)
+for(let i=0;i<5;i++){
+let x=25+i*188+rand(34),w=92+rand(42),h=54+rand(24)
+if(rand(6))houses.push({x,y:y+76-h,w,h,t:rand(4),sign:pick(['INN','CAFE','POST','COAL','BANK','SHOP',''])})
+else bushes.push({x:x+45,y:y+40})
+loot.push({x:Math.min(946,x+w+18),y:y+18+rand(49),t:rand(3)})
+if(rand(3))bushes.push({x:x+rand(w),y:y+95+rand(27)})
+}
+guards.push({x:260+rand(600),y:y+110,d:rand(2)?1:-1,v:48+rand(24)+Math.min(level*4,30)})
+}
+while(loot.length>need+3)loot.splice(rand(loot.length),1)
+for(let i=0;i<3800;i++){g.fillStyle=pick(['#ffffff12','#0002']);g.fillRect(rand(960),rand(520),2+rand(7),2)}
+}
+solo.onclick=()=>run(1);duo.onclick=()=>run(2);reset.onclick=()=>run(count)
+onkeydown=e=>{if(e.code.startsWith('Arrow')||e.code==='Slash')e.preventDefault();keys.add(e.code);if(e.code==='KeyP'&&!e.repeat)paused=!paused}
+onkeyup=e=>keys.delete(e.code)
+onblur=()=>{keys.clear();paused=true}
+function wall(x,y,r=0){return houses.some(a=>x>a.x-r&&x<a.x+a.w+r&&y>a.y-r&&y<a.y+a.h+r)}
+function visible(g,p){
+let dx=(p.x-g.x)*g.d,dy=Math.abs(p.y-g.y),d=dist(g,p)
+if(d>25&&(dx<0||dx>(p.slow?78:164)||dy>dx*.48))return false
+for(let i=1;i<d;i+=4)if(wall(g.x+(p.x-g.x)*i/d,g.y+(p.y-g.y)*i/d))return false
+return true
+}
+function tick(dt){
+clock+=dt
+for(let g of guards){g.x+=g.d*g.v*dt;if(g.x<18||g.x>942)g.d*=-1}
+players.forEach((p,i)=>{
+if(p.on)return
+let [u,l,d,r,s]=(i?['ArrowUp','ArrowLeft','ArrowDown','ArrowRight','Slash']:['KeyW','KeyA','KeyS','KeyD','KeyF']).map(k=>+keys.has(k))
+p.slow=s
+let speed=dt*(s?77:151)/Math.max(1,Math.hypot(r-l,d-u)),x=p.x+(r-l)*speed,y=p.y+(d-u)*speed
+if(x>=10&&x<=950&&!wall(x,p.y,8))p.x=x
+if(y>=82&&y<=516&&!wall(p.x,y,8))p.y=y
+p.moving=u||l||d||r
+p.hidden=bushes.some(b=>dist(p,b)<20)
+let seen=clock>p.safe&&!p.hidden&&guards.some(g=>visible(g,p))
+p.alert=Math.max(0,p.alert+dt*(seen?(s?.55:1.18):-1.5))
+if(p.alert>=1){Object.assign(p,{x:40+i*32,y:492,alert:0,safe:3});say('P'+(i+1)+' caught! Back at the yard.');return}
+let k=loot.findIndex(b=>dist(p,b)<19)
+if(k>=0&&got<need){loot.splice(k,1);got++;if(got===need){train=clock;say('Freight inbound! Head south.')} }
+if(train!==null&&clock-train>=2&&clock-train<14&&p.y>=496&&Math.abs(p.x-480)<50)p.on=true
+})
+if(players.every(p=>p.on)){level++;generate();say('Arrived in '+town)}
+else if(train!==null&&clock-train>=16){train=clock;players.forEach(p=>p.on=false);say('Missed it! Next freight inbound.')}
+}
+function person(p,color,guard=false){
+let x=Math.round(p.x),y=Math.round(p.y),step=p.moving||guard?Math.floor(clock*8)%2*3:0
+box(x-12,y+4,24,6,'#0005')
+box(x-7,y-4,6,11-step,ink);box(x+2,y-4,6,8+step,ink)
+box(x-10,y-14,20,13,ink);box(x-8,y-14,16,10,color);box(x-6,y-24,12,10,'#edac79');box(x+2,y-21,3,3,ink)
+box(x-9,y-29,18,7,color);box(x-12,y-24,24,3,ink)
+if(guard)box(x-5,y-12,4,4,gold)
+else{box(x-12,y-13,8,12,'#9a5c39');label(p.hidden?'HIDDEN':p.on?'ABOARD':'P'+(players.indexOf(p)+1),x,y-35,13,color)
+if(p.alert){box(x-16,y-54,32,6,ink);box(x-16,y-54,32*p.alert,6,'#ff6549')}}
+}
+function draw(){
+c.drawImage(terrain,0,0)
+for(let a of houses){
+let {x,y,w,h,t}=a,roof=['#a65642','#48647a','#556d60','#8a6151'][t]
+box(x+7,y+7,w,h,'#11172477');box(x,y,w,h,ink);box(x+3,y+3,w-6,h-6,'#957259')
+for(let j=6;j<w-12;j+=23){box(x+j,y+h-24,16,17,ink);box(x+j+3,y+h-21,10,10,j%2?gold:'#e69457');box(x+j+7,y+h-21,2,10,ink)}
+box(x+w-31,y+h-27,21,27,ink);box(x+w-28,y+h-24,15,24,'#553736')
+box(x-4,y-6,w+8,h-22,ink);box(x-2,y-6,w+4,h-26,roof)
+for(let j=0;j<h-28;j+=7)box(x-2,y+j,w+4,2,'#0002')
+box(x-3,y-7,w+6,3,'#ffffff55');box(x+9,y-12,14,17,'#392f35')
+label(a.sign,x+w/2,y+h-35,13)
+}
+for(let b of bushes){for(let j=-2;j<=2;j++){box(b.x+j*8-7,b.y-12+Math.abs(j)*3,15,20,'#163533');box(b.x+j*8-7,b.y-15+Math.abs(j)*3,13,12,'#427b59');box(b.x+j*8-6,b.y-15+Math.abs(j)*3,7,3,'#86ad66')}}
+for(let g of guards){
+c.fillStyle='#ffd37838';c.beginPath();c.moveTo(g.x,g.y)
+for(let j=-48;j<=48;j+=2){let d=0;while(d<164&&!wall(g.x+d*g.d,g.y+d*j/100))d+=4;c.lineTo(g.x+d*g.d,g.y+d*j/100)}
+c.fill();person(g,'#b94743',true)
+}
+if(got<need)for(let a of loot){
+let x=a.x,y=a.y+Math.round(3*Math.sin(clock*4+a.x))
+box(x-12,y-12,24,24,ink);box(x-10,y-10,20,20,gold);box(x-8,y-8,16,16,'#995235');box(x-2,y-8,4,16,cream);box(x-8,y-2,16,4,cream)
+label('▼',x,y-17,14,gold)}
+box(0,520,960,80,'#292431')
+for(let x=0;x<960;x+=22)box(x,525,11,70,'#64483c')
+for(let y of [536,579]){box(0,y,960,8,ink);box(0,y,960,4,'#998c83')}
+if(train!==null){
+let t=clock-train,offset=t<2?-560*(2-t):t>14?560*(t-14):0
+for(let i=-2;i<=2;i++){
+let x=480+offset+i*232
+box(x-116,552,232,10,ink);box(x-110,524,220,66,ink);box(x-107,527,214,55,i?'#854335':'#276963')
+for(let j=-100;j<=100;j+=18)box(x+j,530,4,49,'#0003')
+box(x-110,524,220,5,'#bba089');box(x-40,530,80,51,ink)
+if(!i){box(x-40,578,80,5,gold);label('BOARD',x,560,18,gold)}
+}
+if(t<14)label('▼  ▼  ▼',480,513,18,gold)
+}
+players.forEach(p=>{if(!p.on)person(p,p.color)})
+box(0,0,960,64,ink);box(0,62,960,2,gold)
+label('STOP '+String(level).padStart(2,'0'),22,22,13,gold,'left');label(town.toUpperCase(),22,48,23,cream,'left')
+label(clock<until?notice:train===null?'Collect the marked crates':clock-train<14?'Meet at the center door below':'Train departing',480,37,17)
+label(train===null?'SUPPLIES  '+got+' / '+need:'ABOARD '+players.filter(p=>p.on).length+'/'+count+'  '+Math.max(0,Math.ceil(14-clock+train))+'s',937,37,17,mint,'right')
+if(paused){box(0,0,960,600,'#101928cc');label('PAUSED',480,291,36,gold);label('Press P to resume',480,325)}
+}
+function frame(now){let dt=Math.min(.04,(now-previous)/1000||0);previous=now;if(!paused)tick(dt);draw();requestAnimationFrame(frame)}
+run(1);requestAnimationFrame(frame)
+</script>
